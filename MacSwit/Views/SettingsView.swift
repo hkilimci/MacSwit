@@ -19,6 +19,7 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.idleGateEnabled) private var idleGateEnabled = false
     @AppStorage(SettingsKey.idleMinutes) private var idleMinutes = Constants.defaultIdleMinutes
     @AppStorage(SettingsKey.switchOffOnSleep) private var switchOffOnSleep = false
+    @AppStorage(SettingsKey.plugOnWake) private var plugOnWake = false
     @AppStorage(SettingsKey.plugOnAtStart) private var plugOnAtStart = false
     @State private var selectedTab = 0
     @State private var settingsTab: PowerManagementMode = .threshold
@@ -71,7 +72,7 @@ struct SettingsView: View {
                     }
                 }
 
-                // Startup & shutdown — applies regardless of mode
+                // System events — apply regardless of mode
                 SettingsCard {
                     VStack(alignment: .leading, spacing: 16) {
                         SettingsRow(
@@ -107,6 +108,19 @@ struct SettingsView: View {
                             description: "Send switch OFF command when Mac goes to sleep"
                         ) {
                             Toggle("", isOn: $switchOffOnSleep)
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                        }
+
+                        Divider()
+
+                        SettingsRow(
+                            icon: "sun.max.fill",
+                            iconColor: .yellow,
+                            title: "Turn plug ON on wake",
+                            description: "Send switch ON command when Mac wakes from sleep"
+                        ) {
+                            Toggle("Turn plug ON on wake", isOn: $plugOnWake)
                                 .labelsHidden()
                                 .toggleStyle(.switch)
                         }
@@ -258,7 +272,7 @@ struct SettingsView: View {
                     .font(.system(size: 13, weight: .medium))
                     .foregroundColor(.secondary)
                 Text(
-                    "In Event mode the plug is controlled only by the startup and shutdown toggles above. Battery level is not checked."
+                    "Event mode uses the startup, sleep, wake, and shutdown toggles above."
                 )
                 .font(.system(size: 11))
                 .foregroundColor(.secondary)

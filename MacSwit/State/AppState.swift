@@ -82,6 +82,7 @@ final class AppState: ObservableObject {
     @AppStorage(SettingsKey.switchOffOnSleep) var switchOffOnSleep: Bool = false {
         didSet { handleSleepShutdownWarmingChange() }
     }
+    @AppStorage(SettingsKey.plugOnWake) var plugOnWake: Bool = false
     @AppStorage(SettingsKey.plugOnAtStart) var plugOnAtStart: Bool = false
 
     @Published var shutdownLog: [ShutdownLogEntry] = []
@@ -120,6 +121,11 @@ final class AppState: ObservableObject {
 
     init() {
         plugStore = PlugStore()
+
+        // Preserve the old wake preference once, before the new toggle is used.
+        if UserDefaults.standard.object(forKey: SettingsKey.plugOnWake) == nil {
+            plugOnWake = shouldSendOffOnSleep && shouldPlugOnAtStart
+        }
 
         if intervalSec < 60 { intervalSec = 60 }
         _ = validateThresholds()
@@ -231,13 +237,21 @@ final class AppState: ObservableObject {
         try await controller.testConnection()
     }
 
-    /// Sends the OFF command on the fast shutdown path with one retry.
-    /// Logs each attempt and its outcome to `shutdownLog`.
-    ///
-    /// - Parameter reason: Human-readable trigger context ("shutdown", "quit", "sleep").
+    /// Sends the OFF command on shutdown or quit if enabled.
     func sendShutdownCommand(reason: String) async {
-        guard appEnabled else { return }
         guard shouldSendOffOnShutdown else { return }
+        await sendPowerOffCommand(reason: reason)
+    }
+
+    /// Sends the OFF command on sleep if enabled.
+    func sendSleepCommand() async {
+        guard shouldSendOffOnSleep else { return }
+        await sendPowerOffCommand(reason: "sleep")
+    }
+
+    /// Sends the fast OFF command with one retry and logs the outcome.
+    private func sendPowerOffCommand(reason: String) async {
+        guard appEnabled else { return }
         guard let controller = currentController, controller.isConfigured else { return }
 
         appendShutdownLog(ShutdownLogEntry(date: Date(), reason: reason, outcome: .attempted))
@@ -245,7 +259,7 @@ final class AppState: ObservableObject {
         var lastError: Error?
         for attempt in 1...2 {
             do {
-                try await controller.sendShutdownCommandFast()
+                try await powerStateManager.sendForShutdown(via: controller)
                 isPlugOn = false
                 appendShutdownLog(ShutdownLogEntry(date: Date(), reason: reason, outcome: .succeeded))
                 return
@@ -291,7 +305,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// Turns the plug ON at launch/mode-switch/wake when `shouldPlugOnAtStart` is true.
+    /// Turns the plug ON at launch or mode switch when `shouldPlugOnAtStart` is true.
     /// Optionally waits for internet when called at app startup.
     func performLaunchActions(waitForInternetOnStartup: Bool = false) async {
         guard shouldPlugOnAtStart, appEnabled else { return }
@@ -311,6 +325,21 @@ final class AppState: ObservableObject {
             }
         } catch {
             statusMessage = "Launch ON failed: \(error.localizedDescription)"
+        }
+    }
+
+    /// Turns the plug ON after the Mac wakes from sleep if enabled.
+    func performWakeActions() async {
+        guard plugOnWake, appEnabled else { return }
+        guard let controller = currentController, controller.isConfigured else { return }
+
+        do {
+            try await powerStateManager.sendForWake(via: controller)
+            isPlugOn = true
+            lastActionMessage = "Plug ON (wake)"
+            statusMessage = lastActionMessage
+        } catch {
+            statusMessage = "Wake ON failed: \(error.localizedDescription)"
         }
     }
 }

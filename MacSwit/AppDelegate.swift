@@ -5,7 +5,7 @@ import AppKit
 /// Shutdown path (in priority order):
 ///
 /// 1. **`willSleepNotification`** — fire-and-forget OFF when the system sleeps.
-/// 2. **`didWakeNotification`** — fire-and-forget ON after wake (mirrors launch actions).
+/// 2. **`didWakeNotification`** — fire-and-forget ON after wake.
 /// 3. **`willPowerOffNotification`** — synchronous OFF (RunLoop-spin, 8 s window,
 ///    one retry). Fixes the `applicationShouldTerminate` race via `ShutdownState`.
 /// 4. **`applicationShouldTerminate`** — async `.terminateLater` path for normal
@@ -31,6 +31,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var powerOffObserver: Any?
     private var sleepObserver: Any?
     private var wakeObserver: Any?
+    private var sleepWakeTask: Task<Void, Never>?
 
     // MARK: - Lifecycle
 
@@ -119,25 +120,24 @@ class AppDelegate: NSObject, NSApplicationDelegate {
               appState.shouldSendOffOnSleep,
               appState.providerConfigured else { return }
 
-        Task { @MainActor in
-            await appState.sendShutdownCommand(reason: "sleep")
+        let previousTask = sleepWakeTask
+        sleepWakeTask = Task { @MainActor in
+            await previousTask?.value
+            await appState.sendSleepCommand()
         }
     }
 
     // MARK: - Wake path (didWakeNotification)
 
-    /// Turns the plug back ON after the system wakes from sleep.
-    /// Only fires when `shouldSendOffOnSleep` is true (i.e. plug was turned off on sleep).
-    /// Reuses `performLaunchActions` so the same `shouldPlugOnAtStart` /
-    /// `appEnabled` / provider-configured guards apply.
+    /// Keeps wake ON behind any in-flight sleep OFF command.
     private func sendWakeCommand() {
-        guard let appState = appState,
-              appState.shouldSendOffOnSleep,
-              appState.appEnabled,
-              appState.providerConfigured else { return }
+        guard let appState = appState, appState.plugOnWake else { return }
 
-        Task { @MainActor in
-            await appState.performLaunchActions()
+        let previousTask = sleepWakeTask
+        sleepWakeTask = Task { @MainActor [weak self] in
+            await previousTask?.value
+            guard self?.shutdownState == .idle else { return }
+            await appState.performWakeActions()
         }
     }
 

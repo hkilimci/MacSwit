@@ -38,6 +38,12 @@ final class PowerStateManager {
         record(value: false)
     }
 
+    /// Sends the wake ON command even if another command was sent just before sleep.
+    func sendForWake(via controller: any PlugProviding) async throws {
+        try await controller.sendCommand(value: true)
+        record(value: true)
+    }
+
     /// Resets tracked state (e.g. after a mode change).
     func reset() {
         lastSentValue = nil
