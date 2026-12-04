@@ -17,7 +17,7 @@ enum PowerManagementMode: String, CaseIterable, Identifiable {
     var modeDescription: String {
         switch self {
         case .threshold: return "Automatically controls the plug based on battery percentage."
-        case .event: return "Controls plug on startup and shutdown only. No battery monitoring."
+        case .event: return "Controls the plug on startup, sleep, wake, and shutdown. No battery monitoring."
         }
     }
 
